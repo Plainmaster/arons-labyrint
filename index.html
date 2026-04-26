@@ -1,0 +1,2086 @@
+<!doctype html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>Arons Labyrint</title>
+<style>
+  html, body { margin:0; padding:0; background:#0a0a14; color:#eee;
+    font-family: -apple-system, system-ui, sans-serif; height:100%;
+    user-select:none; -webkit-user-select:none; }
+  body { display:flex; flex-direction:column; align-items:center;
+    justify-content:center; min-height:100vh; gap:10px; }
+  #title { font-size:22px; letter-spacing:3px; opacity:.9;
+    text-shadow: 0 0 14px rgba(120,140,255,.4); }
+  canvas { background:#1a1a2e; image-rendering:pixelated;
+    box-shadow: 0 0 60px rgba(80,100,200,.35); border:2px solid #2a2a48; }
+  #stage { display:flex; flex-direction:row; align-items:flex-start; gap:10px; }
+  #editorPanel { display:none; max-height:452px; overflow-y:auto; background:#15152a;
+    padding:10px; border:1px solid #2a2a48; border-radius:4px; font-size:12px;
+    color:#ddd; width:210px; box-sizing:border-box; }
+  #editorPanel.on { display:block; }
+  #editorPanel h4 { margin:10px 0 4px; color:#ffe066; font-size:11px;
+    letter-spacing:1px; text-transform:uppercase; }
+  #editorPanel h4:first-child { margin-top:0; }
+  #editorPanel .tool { display:block; width:100%; margin:2px 0; padding:5px 8px;
+    background:#2a2a48; color:#ddd; border:1px solid #445; font-size:11px;
+    text-align:left; cursor:pointer; border-radius:3px; }
+  #editorPanel .tool:hover { background:#3a3a5a; }
+  #editorPanel .tool.sel { background:#5a5aa0; border-color:#9cf; color:#fff; }
+  #editorPanel select { width:100%; margin:4px 0; padding:5px; background:#2a2a48;
+    color:#ddd; border:1px solid #445; border-radius:3px; font-size:11px; }
+  #editorPanel .small { font-size:10px; opacity:.7; line-height:1.4; margin:4px 0; }
+  #editorPanel button.action { width:100%; margin:4px 0; padding:6px;
+    background:#3a5a2a; color:#ddd; border:1px solid #5a8a3a; border-radius:3px;
+    font-size:11px; cursor:pointer; }
+  #editorPanel button.action.danger { background:#5a2a2a; border-color:#8a3a3a; }
+  .camp-btn { display:block; width:100%; margin:2px 0; padding:6px 8px;
+    border:1px solid #445; border-radius:3px; font-size:11px; cursor:pointer;
+    text-align:left; background:#2a2a48; color:#ddd; }
+  .camp-btn.unlocked { background:#2a3a2a; border-color:#5a8a3a; cursor:pointer; }
+  .camp-btn.unlocked:hover { background:#3a5a3a; }
+  .camp-btn.active { background:#3a5a8a; border-color:#6aacee; color:#fff; }
+  .camp-btn.locked { background:#1a1a2a; color:#666; cursor:default; }
+  #hud { font-size:13px; opacity:.75; text-align:center; max-width:760px;
+    line-height:1.6; }
+  kbd { background:#2a2a48; border-radius:3px; padding:1px 6px; font-size:11px;
+    border:1px solid #444; }
+  #toast { position:fixed; top:32px; left:50%; transform:translateX(-50%);
+    background:rgba(20,20,40,.92); padding:12px 22px; border-radius:8px;
+    font-size:15px; opacity:0; transition: opacity .25s; pointer-events:none;
+    border:1px solid #556; box-shadow:0 4px 24px rgba(0,0,0,.6); }
+  #toast.show { opacity:1; }
+  #musicBtn { position:fixed; top:12px; right:12px; background:#2a2a48;
+    color:#ddd; border:1px solid #445; padding:6px 12px; border-radius:4px;
+    font-size:12px; cursor:pointer; }
+</style>
+</head>
+<body>
+  <div id="title">⚔  ARONS LABYRINT  ⚔</div>
+  <div id="stage">
+    <canvas id="game" width="768" height="448"></canvas>
+    <div id="editorPanel">
+      <h4>Kampanj</h4>
+      <div id="campaignBtns"></div>
+      <h4>Egna nivåer</h4>
+      <select id="levelSelect"></select>
+      <div style="display:flex;gap:4px;margin:4px 0;">
+        <button class="action" id="saveLevelBtn" style="flex:1" title="Spara aktuell nivå">💾 Spara</button>
+        <button class="action" id="newLevelBtn" style="flex:1" title="Skapa tom nivå">+ Ny</button>
+      </div>
+      <div style="display:flex;gap:4px;margin:2px 0;">
+        <button class="action" id="renameLevelBtn" style="flex:1" title="Byt namn">✏ Namn</button>
+        <button class="action danger" id="deleteLevelBtn" style="flex:1" title="Ta bort nivå">🗑 Ta bort</button>
+      </div>
+      <div style="display:flex;gap:4px;margin:2px 0;">
+        <button class="action" id="importBtn" style="flex:1" title="Importera nivå från JSON">⭱ Import</button>
+        <button class="action" id="exportBtn" style="flex:1" title="Exportera nivå till JSON">⭳ Export</button>
+      </div>
+      <h4>Tiles</h4>
+      <button class="tool" data-tool="ERASE">🧹 Radera</button>
+      <button class="tool" data-tool="WALL">🧱 Vägg</button>
+      <button class="tool" data-tool="CRACKED">💥 Sprickvägg</button>
+      <button class="tool" data-tool="LOCKED">🔒 Låst dörr</button>
+      <button class="tool" data-tool="HIDDEN">👻 Dold vägg</button>
+      <button class="tool" data-tool="BOSSGATE">🚪 Bossport</button>
+      <button class="tool" data-tool="LAVA">🔥 Lava</button>
+      <button class="tool" data-tool="SPIKES">🔺 Spikar</button>
+
+      <h4>Entiteter</h4>
+      <button class="tool" data-tool="SPAWN">🧍 Spelarstart</button>
+      <button class="tool" data-tool="AXE">🪓 Yxa</button>
+      <button class="tool" data-tool="KNIFE">🗡 Kniv</button>
+      <button class="tool" data-tool="EXIT">🚪 Utgång</button>
+      <button class="tool" data-tool="M1">👂 Öronmonster</button>
+      <button class="tool" data-tool="M2">🦔 Tagg-rullare</button>
+      <button class="tool" data-tool="M3">🛹 Skateboard</button>
+      <button class="tool" data-tool="BOSS">👹 Stora Jätten</button>
+      <button class="tool" data-tool="HAZARD">☄️ Tak-spawn</button>
+
+      <h4>Åtgärder</h4>
+      <button class="action" id="playTestBtn">▶ Testspela</button>
+      <button class="action" id="softResetBtn">↻ Respawn</button>
+      <button class="action danger" id="rebuildBtn">⟲ Återställ standard</button>
+      <div class="small">
+        <b>E</b> toggla editor &middot; <b>WASD</b> flytta kamera &middot;
+        Vänsterklick: placera &middot; Högerklick: radera &middot;
+        Siffror 1–9 för snabbval
+      </div>
+    </div>
+  </div>
+  <div id="hud">
+    <kbd>←</kbd> <kbd>→</kbd> rör dig &nbsp;·&nbsp;
+    <kbd>SPACE</kbd> hopp &nbsp;·&nbsp;
+    <kbd>SHIFT</kbd> glid &nbsp;·&nbsp;
+    <kbd>X</kbd> kasta yxa &nbsp;·&nbsp;
+    <kbd>TAB</kbd> karta &nbsp;·&nbsp;
+    <kbd>E</kbd> editor &nbsp;·&nbsp;
+    <kbd>R</kbd> börja om
+  </div>
+  <div id="toast"></div>
+  <button id="musicBtn">🔊 Musik</button>
+  <audio id="bgm1" src="oud-low-drone.mp3" loop></audio>
+  <audio id="bgm2" src="gentle-horizon.mp3" loop></audio>
+<script>
+'use strict';
+
+// ========== CONFIG ==========
+const TILE = 32;
+const VIEW_W = 24, VIEW_H = 14;
+const SCREEN_W = VIEW_W * TILE;
+const SCREEN_H = VIEW_H * TILE;
+const LW = 160, LH = 14;
+const BOSS_MAX_HP = 55;
+const WORLD_W = LW * TILE;
+const WORLD_H = LH * TILE;
+
+const GRAVITY = 0.55;
+const MOVE_SPEED = 2.8;
+const JUMP_SPEED = 12.5;
+const MAX_FALL = 14;
+const FRICTION = 0.78;
+const STAND_H = 40;
+const SLIDE_H = 16;
+const PLAYER_W = 22;
+const THROW_SPEED = 8;
+const THROW_COOLDOWN = 14;
+
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+ctx.imageSmoothingEnabled = false;
+
+// ========== CAMPAIGN ==========
+// Inbyggda nivåer — lägg till fler genom att kopiera in exporterad JSON-data.
+// Nivå 1 genereras av buildLevel(). Nivå 2+ lagras som data.
+const CAMPAIGN = [
+  { name: 'Labyrinten', data: null },
+  {
+    name: 'Arons Utmaning',
+    data: {
+      grid: [
+        '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111',
+        '1000000000000000000000100000000000000000001000000000000000000010000000000000000000100000000000000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000000000000000001100000000000000000001000000000000000000010000000000000000000100000000000000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000000000000000100100000000000000000001000000000000000000010000000000000000000100000000000000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000000000001110000100000000000000000001000000000000000000010000000000000000000100000000000000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000000000000000000100000000000041114001000000000000000000010000000000000000000100000000000000000000000000000000000000000000000000000000000000000000000000001',
+        '1000000000011100000000100000000000000000001000000000111000000010000000000000000000100000000000000001111100000000000000000000000000000000000000000000000000000001',
+        '1000000000000000000000100000000000000000001000000000000000000010000000000000000000100000000000000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000110000000000000100000000000000000001000110000000000110010000000001110000000100000000110000000010000000000000000000000000000000000000000000000000000000001',
+        '1000000000000000000000100000000000000000001000000000000000000010000000000000000000100011000000011000010000000000000001110000000000000111000000000000111000000001',
+        '1001110000000000000000100000000000000000001000000000000000000010001110000000111000100000000000000000010000001110000000000000011100000000000001110000000000000001',
+        '1000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001',
+        '1111111111111111111111111111111111111111111111111666111111111111111111551111111111111111111111111111111111111111115511111111111111551111111111111155111111111111',
+        '1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111',
+      ],
+      defaults: {bossX:4000,bossLeftBound:3296,bossRightBound:4896,
+        axeX:678,axeY:44,knifeX:1120,knifeY:366,exitX:5028,exitY:336,
+        spawnX:32,spawnY:344},
+      monsterTemplates: [
+        {type:1,tx:28,ty:6},
+        {type:2,tx:50,ty:12,leftBoundTx:43,rightBoundTx:61},
+        {type:3,tx:70,ty:12,leftBoundTx:63,rightBoundTx:81},
+      ],
+      hazardCols: [5,25,30,48,56,58,68,100,101,117,133,149,37,33],
+      lavaRainCols: [84,85,88,89,90,93,94,97,98,99,100],
+    }
+  },
+];
+
+const CAMPAIGN_KEY = 'aronsLabyrint_campaign';
+let campaignIndex = 0;
+let campaignUnlocked = 0;
+let loadedCampaignData = null; // sparas så reset() kan återställa cracked/bossgate
+
+function loadCampaignProgress() {
+  try {
+    const s = JSON.parse(localStorage.getItem(CAMPAIGN_KEY) || '{}');
+    campaignUnlocked = s.unlocked || 0;
+  } catch { campaignUnlocked = 0; }
+}
+function saveCampaignProgress() {
+  localStorage.setItem(CAMPAIGN_KEY, JSON.stringify({ unlocked: campaignUnlocked }));
+}
+
+function loadCampaignLevel(idx) {
+  if (idx < 0 || idx >= CAMPAIGN.length) return;
+  campaignIndex = idx;
+  const lvl = CAMPAIGN[idx];
+
+  loadedCampaignData = null;
+  if (lvl.data === null) {
+    // Nivå 1: generera från buildLevel + standardvärden
+    monsterTemplates = [
+      { type: 1, tx: 28, ty: 6 },
+      { type: 2, tx: 50, ty: LH-2, leftBoundTx: 43, rightBoundTx: 61 },
+      { type: 3, tx: 70, ty: LH-2, leftBoundTx: 63, rightBoundTx: 81 },
+    ];
+    Object.assign(defaults, {
+      bossX: 125*TILE, bossLeftBound: 103*TILE, bossRightBound: 153*TILE,
+      axeX: 16*TILE+6, axeY: 4*TILE-20,
+      knifeX: 35*TILE, knifeY: (LH-2)*TILE-18,
+      exitX: 157*TILE+4, exitY: (LH-2)*TILE-48,
+      spawnX: 2*TILE, spawnY: (LH-2)*TILE-STAND_H,
+    });
+    HAZARD_SPAWN_COLS = [5,9,25,30,48,56,58,68,100,101,117,133,149];
+    LAVA_RAIN_COLS = [84,85,88,89,90,93,94,97,98,99,100];
+    buildLevel(); levelBuilt = true;
+    reset();
+  } else {
+    // Deserialisera nivådata (hanterar kompakt grid-format)
+    const data = JSON.parse(JSON.stringify(lvl.data));
+    if (data.grid && typeof data.grid[0] === 'string' && data.grid[0].indexOf(',') === -1) {
+      data.grid = data.grid.map(s => [...s].map(Number));
+    } else if (data.grid && typeof data.grid[0] === 'string') {
+      data.grid = data.grid.map(s => s.split(',').map(Number));
+    }
+    loadedCampaignData = data;
+    grid = Array.from({ length: LH }, () => new Array(LW).fill(EMPTY));
+    deserializeLevel(data);
+  }
+  currentLevelName = lvl.name;
+  refreshLevelSelect();
+  showToast('⚔ Nivå ' + (idx+1) + ': ' + lvl.name);
+}
+
+function unlockNextLevel() {
+  if (campaignIndex < CAMPAIGN.length - 1) {
+    campaignUnlocked = Math.max(campaignUnlocked, campaignIndex + 1);
+    saveCampaignProgress();
+    refreshCampaignButtons();
+  }
+}
+
+// ========== LEVEL ==========
+const EMPTY = 0, WALL = 1, HIDDEN = 2, LOCKED = 3, CRACKED = 4, LAVA = 5, SPIKES = 6, BOSSGATE = 7;
+let grid = [];
+function setTile(x, y, v) { if (x>=0 && y>=0 && x<LW && y<LH) grid[y][x] = v; }
+function getTile(x, y) { if (x<0 || y<0 || x>=LW || y>=LH) return WALL; return grid[y][x]; }
+function isSolid(x, y) { const t = getTile(x,y); return t===WALL || t===HIDDEN || t===LOCKED || t===CRACKED || t===BOSSGATE; }
+function isHazardTile(t) { return t === LAVA || t === SPIKES; }
+function hLine(x1, x2, y, v = WALL) { for (let x=x1; x<=x2; x++) setTile(x, y, v); }
+function vLine(x, y1, y2, v = WALL) { for (let y=y1; y<=y2; y++) setTile(x, y, v); }
+
+function buildLevel() {
+  grid = Array.from({length: LH}, () => new Array(LW).fill(EMPTY));
+  // Borders + ground
+  hLine(0, LW-1, 0); hLine(0, LW-1, LH-1);
+  vLine(0, 0, LH-1); vLine(LW-1, 0, LH-1);
+  hLine(1, LW-2, LH-2);
+
+  // ===== ROOM 1 (x:1..21) — klättring till yxan =====
+  hLine(3, 5, 10);
+  hLine(7, 9, 8);
+  hLine(11, 13, 6);
+  hLine(15, 17, 4);  // yxan ligger här
+
+  // Vägg mellan R1 och R5, dörröppning vid y=11
+  vLine(22, 1, 10);
+
+  // ===== ROOM 5 (x:23..41) — Öronmonster + kniv =====
+  setTile(32, 10, HIDDEN);
+  setTile(32, 11, HIDDEN);
+  // Hemlig bonusplattform
+  hLine(36, 38, 5);
+  setTile(35, 5, CRACKED);
+  setTile(39, 5, CRACKED);
+
+  // Vägg mellan R5 och R2
+  vLine(42, 1, 10);
+  setTile(42, 11, LOCKED);
+
+  // ===== ROOM 2 (x:43..61) — Tagg-rullare + spikgrop =====
+  hLine(46, 47, 8);
+  hLine(52, 54, 6);
+  hLine(58, 59, 8);
+  // Spikgrop i golvet
+  setTile(49, LH-2, SPIKES);
+  setTile(50, LH-2, SPIKES);
+  setTile(51, LH-2, SPIKES);
+
+  // Vägg mellan R2 och R3
+  vLine(62, 1, 10);
+
+  // ===== ROOM 3 (x:63..81) — Skateboard + lavagrop =====
+  hLine(66, 68, 10);
+  hLine(72, 74, 8);
+  hLine(76, 78, 10);
+  // Lavagrop — spelaren måste hoppa eller slida under skateboarden
+  setTile(70, LH-2, LAVA);
+  setTile(71, LH-2, LAVA);
+
+  // Sprickvägg in i lavarummet (axelhöjd)
+  vLine(82, 1, 10);
+  setTile(82, 11, CRACKED);
+
+  // ===== LAVA-ROOM (x:83..100) — lavaregn från himlen =====
+  // Små stegstenar att vila/tajma på; taket är öppet för kraftigt regn
+  hLine(86, 87, 9);
+  hLine(91, 92, 8);
+  hLine(95, 96, 9);
+
+  // Vägg mot bossarenan, öppning vid y=11
+  vLine(101, 1, 10);
+
+  // ===== BOSS ARENA (x:102..158) — Stora Jätten =====
+  // Små platåer för att hoppa över bossen och kasta yxor i ryggen
+  hLine(108, 110, 10);
+  hLine(117, 119, 9);
+  hLine(125, 127, 10);
+  hLine(133, 135, 9);
+  hLine(141, 143, 10);
+  hLine(148, 150, 9);
+  // Lavagropar i arenan
+  setTile(114, LH-2, LAVA);
+  setTile(115, LH-2, LAVA);
+  setTile(130, LH-2, LAVA);
+  setTile(131, LH-2, LAVA);
+  setTile(146, LH-2, LAVA);
+  setTile(147, LH-2, LAVA);
+
+  // LÅST DÖRR innan utgången — öppnas när bossen skadats rejält
+  setTile(154, 10, BOSSGATE);
+  setTile(154, 11, BOSSGATE);
+
+}
+
+// ========== ENTITIES ==========
+const playerSpawn = { x: 2 * TILE, y: (LH - 2) * TILE - STAND_H };
+
+const player = {
+  x: 0, y: 0, vx: 0, vy: 0,
+  w: PLAYER_W, h: STAND_H,
+  facing: 1,
+  onGround: false, sliding: false, alive: true,
+  hasAxe: false, hasKnife: false,
+  throwCd: 0, blinkTimer: 0,
+};
+
+const axe = { x: 16 * TILE + 6, y: 4 * TILE - 20, w: 20, h: 18, taken: false };
+const knife = { x: 35 * TILE, y: (LH-2) * TILE - 18, w: 18, h: 16, taken: false };
+const exit = { x: 157 * TILE + 4, y: (LH-2) * TILE - 48, w: 24, h: 48 };
+
+let monsters = [];
+// Editorns sanning: en lista med template-objekt som resetMonsters bygger från.
+let monsterTemplates = [
+  { type: 1, tx: 28, ty: 6 },
+  { type: 2, tx: 50, ty: LH-2, leftBoundTx: 43, rightBoundTx: 61 },
+  { type: 3, tx: 70, ty: LH-2, leftBoundTx: 63, rightBoundTx: 81 },
+];
+function makeMonsterFromTemplate(t) {
+  if (t.type === 1) {
+    return { type: 1, x: t.tx * TILE, y: t.ty * TILE, w: 32, h: 32,
+      alive: true, facing: -1, animT: 0, _tpl: t };
+  } else if (t.type === 2) {
+    return { type: 2, x: t.tx * TILE, y: (LH-2)*TILE - 30, w: 40, h: 30,
+      alive: true, facing: 1, vx: 1.4,
+      leftBound: (t.leftBoundTx|0) * TILE + 4,
+      rightBound: (t.rightBoundTx|0) * TILE - 4, animT: 0, _tpl: t };
+  } else {
+    return { type: 3, x: t.tx * TILE, y: (LH-2)*TILE - 26, w: 46, h: 26,
+      alive: true, facing: -1, vx: 3.8,
+      leftBound: (t.leftBoundTx|0) * TILE + 4,
+      rightBound: (t.rightBoundTx|0) * TILE, animT: 0, _tpl: t };
+  }
+}
+function resetMonsters() {
+  monsters = monsterTemplates.map(makeMonsterFromTemplate);
+}
+
+const boss = {
+  x: 0, y: 0, w: 104, h: 132,
+  vx: 0, facing: -1,
+  leftBound: 103 * TILE, rightBound: 153 * TILE,
+  hp: BOSS_MAX_HP, alive: true,
+  state: 'walk',        // walk | charge | roar | hurt
+  stateT: 0, walkT: 0,
+  flashTimer: 0,
+  defeated: false,
+};
+const projectiles = [];
+const fallingHazards = [];
+// Spawnpunkter (tile-x) där tak är öppet och objekt kan falla
+let HAZARD_SPAWN_COLS = [5, 9, 25, 30, 48, 56, 58, 68, 100, 101, 117, 133, 149];
+let LAVA_RAIN_COLS = [84, 85, 88, 89, 90, 93, 94, 97, 98, 99, 100];
+let hazardSpawnTimer = 120;
+
+let levelBuilt = false;
+
+// ========== EDITOR ==========
+const editor = {
+  on: false,
+  tool: 'WALL',
+  camX: 0, camY: 0,
+  mouseTx: -1, mouseTy: -1,
+  mouseInCanvas: false,
+  leftDown: false, rightDown: false,
+};
+const EDITOR_CAM_SPEED = 6;
+
+// ========== INPUT ==========
+const keys = { left:false, right:false, jump:false, shift:false,
+  camL:false, camR:false, camU:false, camD:false };
+let showMap = false, won = false;
+
+addEventListener('keydown', e => {
+  // Alltid: toggla editor
+  if (e.key === 'e' || e.key === 'E') { toggleEditor(); e.preventDefault(); return; }
+  if (editor.on) {
+    // Editor-läge: WASD/pil flyttar kamera, siffror väljer verktyg
+    switch (e.key) {
+      case 'ArrowLeft': case 'a': case 'A': keys.camL = true; break;
+      case 'ArrowRight': case 'd': case 'D': keys.camR = true; break;
+      case 'ArrowUp': case 'w': case 'W': keys.camU = true; break;
+      case 'ArrowDown': case 's': case 'S': keys.camD = true; break;
+      case '1': selectTool('ERASE'); break;
+      case '2': selectTool('WALL'); break;
+      case '3': selectTool('CRACKED'); break;
+      case '4': selectTool('LOCKED'); break;
+      case '5': selectTool('LAVA'); break;
+      case '6': selectTool('SPIKES'); break;
+      case '7': selectTool('M1'); break;
+      case '8': selectTool('M2'); break;
+      case '9': selectTool('M3'); break;
+    }
+    if (['ArrowLeft','ArrowRight','ArrowUp','ArrowDown',' ','Tab'].includes(e.key)) e.preventDefault();
+    return;
+  }
+  switch (e.key) {
+    case 'ArrowLeft': case 'a': case 'A': keys.left = true; break;
+    case 'ArrowRight': case 'd': case 'D': keys.right = true; break;
+    case ' ': case 'ArrowUp': case 'w': case 'W': keys.jump = true; break;
+    case 'Shift': keys.shift = true; break;
+    case 'x': case 'X': tryThrow(); break;
+    case 'Tab': case 'm': case 'M': showMap = !showMap; break;
+    case 'r': case 'R': reset(); break;
+    case 'n': case 'N':
+      if (won && campaignIndex < CAMPAIGN.length - 1) loadCampaignLevel(campaignIndex + 1);
+      break;
+  }
+  if ([' ','Tab','ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) e.preventDefault();
+});
+addEventListener('keyup', e => {
+  switch (e.key) {
+    case 'ArrowLeft': case 'a': case 'A': keys.left = false; keys.camL = false; break;
+    case 'ArrowRight': case 'd': case 'D': keys.right = false; keys.camR = false; break;
+    case ' ': case 'ArrowUp': case 'w': case 'W': keys.jump = false; keys.camU = false; break;
+    case 'ArrowDown': case 's': case 'S': keys.camD = false; break;
+    case 'Shift': keys.shift = false; break;
+  }
+});
+
+function tryThrow() {
+  if (!player.alive || won) return;
+  if (!player.hasAxe) { showToast('Plocka upp yxan först!'); return; }
+  if (player.throwCd > 0) return;
+  projectiles.push({
+    x: player.x + player.w/2 - 8,
+    y: player.y + player.h * 0.35,
+    vx: THROW_SPEED * player.facing,
+    w: 16, h: 14, spin: 0,
+  });
+  player.throwCd = THROW_COOLDOWN;
+  sfx.throw_();
+}
+
+// ========== PHYSICS ==========
+function overlappedTiles(x, y, w, h) {
+  const tx1 = Math.floor(x / TILE), ty1 = Math.floor(y / TILE);
+  const tx2 = Math.floor((x + w - 0.01) / TILE), ty2 = Math.floor((y + h - 0.01) / TILE);
+  const out = [];
+  for (let ty = ty1; ty <= ty2; ty++)
+    for (let tx = tx1; tx <= tx2; tx++) out.push([tx, ty]);
+  return out;
+}
+function collidesBox(x, y, w, h) {
+  for (const [tx, ty] of overlappedTiles(x, y, w, h))
+    if (isSolid(tx, ty)) return true;
+  return false;
+}
+
+function updatePlayer() {
+  if (!player.alive || won) return;
+  if (player.throwCd > 0) player.throwCd--;
+
+  if (keys.left)  { player.vx = -MOVE_SPEED; player.facing = -1; }
+  else if (keys.right) { player.vx = MOVE_SPEED; player.facing = 1; }
+  else player.vx *= FRICTION;
+  if (Math.abs(player.vx) < 0.05) player.vx = 0;
+
+  // Håller du SHIFT fortsätter du vara duckad hela hoppet igenom.
+  // Ny duckning kan bara påbörjas när du står på marken.
+  const wantSlide = keys.shift;
+  if (wantSlide && !player.sliding && player.onGround) {
+    player.y += (STAND_H - SLIDE_H);
+    player.h = SLIDE_H;
+    player.sliding = true;
+  } else if (!wantSlide && player.sliding) {
+    const newY = player.y - (STAND_H - SLIDE_H);
+    if (!collidesBox(player.x, newY, player.w, STAND_H)) {
+      player.y = newY; player.h = STAND_H; player.sliding = false;
+    }
+  }
+
+  if (keys.jump && player.onGround) {
+    player.vy = -JUMP_SPEED * (player.sliding ? 0.5 : 1);
+    player.onGround = false;
+    sfx.jump();
+  }
+
+  player.vy += GRAVITY;
+  if (player.vy > MAX_FALL) player.vy = MAX_FALL;
+
+  // X
+  player.x += player.vx;
+  if (collidesBox(player.x, player.y, player.w, player.h)) {
+    if (player.vx > 0) player.x = Math.floor((player.x + player.w) / TILE) * TILE - player.w - 0.01;
+    else if (player.vx < 0) player.x = Math.floor(player.x / TILE) * TILE + TILE + 0.01;
+    player.vx = 0;
+  }
+  // Y
+  const prevVy = player.vy;
+  player.y += player.vy;
+  player.onGround = false;
+  if (collidesBox(player.x, player.y, player.w, player.h)) {
+    if (player.vy > 0) {
+      player.y = Math.floor((player.y + player.h) / TILE) * TILE - player.h - 0.01;
+      player.onGround = true;
+    } else if (player.vy < 0) {
+      player.y = Math.floor(player.y / TILE) * TILE + TILE + 0.01;
+    }
+    player.vy = 0;
+  }
+  player._lastVy = prevVy;
+
+  if (player.y > WORLD_H + 200) killPlayer();
+  // Lava/spikar i tiles
+  for (const [tx, ty] of overlappedTiles(player.x, player.y, player.w, player.h)) {
+    if (isHazardTile(getTile(tx, ty))) { killPlayer(); break; }
+  }
+  player.blinkTimer++;
+}
+
+function updateMonsters() {
+  for (const m of monsters) {
+    if (!m.alive) continue;
+    m.animT++;
+    if (m.type === 2 || m.type === 3) {
+      m.x += m.vx;
+      if (m.x < m.leftBound) { m.x = m.leftBound; m.vx = Math.abs(m.vx); m.facing = 1; }
+      if (m.x + m.w > m.rightBound) { m.x = m.rightBound - m.w; m.vx = -Math.abs(m.vx); m.facing = -1; }
+    }
+  }
+}
+
+function updateProjectiles() {
+  for (let i = projectiles.length - 1; i >= 0; i--) {
+    const p = projectiles[i];
+    p.x += p.vx;
+    p.spin += 0.5;
+    if (p.x < -50 || p.x > WORLD_W + 50) { projectiles.splice(i, 1); continue; }
+    let remove = false;
+    // Boss hit (before tile check so projectile doesn't get absorbed by arena walls behind boss)
+    if (boss.alive && rectOverlap(p, boss)) {
+      const pCx = p.x + p.w/2, mCx = boss.x + boss.w/2;
+      const fromBehind = (boss.facing < 0 && pCx > mCx) || (boss.facing > 0 && pCx < mCx);
+      if (fromBehind) {
+        boss.hp--;
+        boss.flashTimer = 8;
+        sfx.hit();
+        if (boss.hp <= 0) {
+          boss.alive = false;
+          boss.defeated = true;
+          won = true;
+          sfx.win();
+          showToast('🏆  STORA JÄTTEN BESEGRAD!');
+        }
+      }
+      projectiles.splice(i, 1);
+      continue;
+    }
+    for (const [tx, ty] of overlappedTiles(p.x, p.y, p.w, p.h)) {
+      const t = getTile(tx, ty);
+      if (t === CRACKED) {
+        grid[ty][tx] = EMPTY;
+        sfx.crack();
+        showToast('💥  Hemlig gång öppnad!');
+        remove = true;
+      } else if (t === WALL || t === LOCKED || t === HIDDEN) {
+        remove = true;
+      }
+      if (remove) break;
+    }
+    if (remove) { projectiles.splice(i, 1); continue; }
+  }
+}
+
+function playerAboveBoss() {
+  // spelaren är helt ovanför bossens topp (med lite marginal)
+  return player.y + player.h <= boss.y + 10;
+}
+
+function spawnFallingHazard(cols, forceKind) {
+  const candidates = cols.filter(tx => getTile(tx, 1) === EMPTY);
+  if (candidates.length === 0) return;
+  const tx = candidates[Math.floor(Math.random() * candidates.length)];
+  const kind = forceKind || (Math.random() < 0.5 ? 'lava' : 'spike');
+  fallingHazards.push({
+    x: tx * TILE + TILE/2 - 7,
+    y: TILE,
+    vy: 0,
+    w: 14, h: 16,
+    kind,
+    warning: 28,
+  });
+}
+
+function playerInLavaRoom() {
+  const pCx = player.x + player.w/2;
+  return pCx > 83 * TILE && pCx < 101 * TILE;
+}
+
+function updateFallingHazards() {
+  hazardSpawnTimer--;
+  if (hazardSpawnTimer <= 0) {
+    spawnFallingHazard(HAZARD_SPAWN_COLS);
+    hazardSpawnTimer = 80 + Math.floor(Math.random() * 90);
+  }
+  // Intensivt lavaregn medan spelaren är i lavarummet
+  if (playerInLavaRoom()) {
+    if (Math.random() < 0.13) {
+      spawnFallingHazard(LAVA_RAIN_COLS, 'lava');
+    }
+  }
+  for (let i = fallingHazards.length - 1; i >= 0; i--) {
+    const h = fallingHazards[i];
+    if (h.warning > 0) { h.warning--; continue; }
+    h.vy += 0.45;
+    if (h.vy > 12) h.vy = 12;
+    h.y += h.vy;
+    // Kolliderar med solid tile → försvinn (krossas)
+    if (collidesBox(h.x, h.y, h.w, h.h)) {
+      fallingHazards.splice(i, 1); continue;
+    }
+    // Träffar spelaren
+    if (player.alive && rectOverlap(h, player)) {
+      killPlayer();
+      fallingHazards.splice(i, 1); continue;
+    }
+    if (h.y > WORLD_H) { fallingHazards.splice(i, 1); continue; }
+  }
+}
+
+function updateBoss() {
+  if (!boss.alive) return;
+  boss.stateT++;
+  if (boss.flashTimer > 0) boss.flashTimer--;
+
+  const blind = playerAboveBoss();
+
+  // walk → charge (lång build-up) → roar → recover (bossen står kvar
+  // utan att vända sig) → walk. Spelaren kan hoppa över ryggen
+  // under charge/roar/recover och kasta yxor.
+  if (boss.state === 'walk') {
+    if (blind) {
+      // Bossen ser dig inte — fortsätt patrullera långsamt åt sitt håll
+      boss.vx = boss.facing * 0.4;
+      boss.x += boss.vx;
+      if (boss.x < boss.leftBound) { boss.x = boss.leftBound; boss.facing = 1; }
+      if (boss.x + boss.w > boss.rightBound) { boss.x = boss.rightBound - boss.w; boss.facing = -1; }
+      boss.stateT = 0; // ingen charge laddas upp
+    } else {
+      const pCx = player.x + player.w/2;
+      const mCx = boss.x + boss.w/2;
+      const desired = pCx < mCx ? -1 : 1;
+      boss.vx = desired * 0.6;
+      boss.facing = desired;
+      boss.x += boss.vx;
+      if (boss.x < boss.leftBound) boss.x = boss.leftBound;
+      if (boss.x + boss.w > boss.rightBound) boss.x = boss.rightBound - boss.w;
+      // Roarar oftare
+      if (boss.stateT > 140) {
+        boss.state = 'charge'; boss.stateT = 0; boss.vx = 0;
+      }
+    }
+  } else if (boss.state === 'charge') {
+    // Lång build-up — bossen står stilla och laddar. Ändrar inte facing.
+    if (boss.stateT > 110) { boss.state = 'roar'; boss.stateT = 0; }
+  } else if (boss.state === 'roar') {
+    const inFront = (boss.facing < 0 && player.x + player.w/2 < boss.x + boss.w/2)
+                 || (boss.facing > 0 && player.x + player.w/2 > boss.x + boss.w/2);
+    const near = Math.abs((player.x + player.w/2) - (boss.x + boss.w/2)) < 360;
+    // Vrålet studsar inte spelare som är tydligt ovanför bossen
+    if (inFront && near && !blind && boss.stateT < 50) {
+      player.vx += boss.facing * 1.8;
+      if (player.onGround && boss.stateT === 1) player.vy = -6;
+    }
+    if (boss.stateT > 70) { boss.state = 'recover'; boss.stateT = 0; }
+  } else if (boss.state === 'recover') {
+    // Bossen står stilla och flämtar — vänder sig inte mot spelaren.
+    // Detta är spelarens fönster att hoppa över och kasta yxor i ryggen.
+    boss.vx = 0;
+    if (boss.stateT > 110) { boss.state = 'walk'; boss.stateT = 0; }
+  }
+
+  // Låst dörr till utgången öppnas först när bossen har tagit skada
+  if (boss.hp <= BOSS_MAX_HP - 10 && !boss._gateOpened) {
+    for (let y=0; y<LH; y++) for (let x=0; x<LW; x++)
+      if (grid[y][x] === BOSSGATE) grid[y][x] = EMPTY;
+    boss._gateOpened = true;
+    sfx.gate();
+    showToast('🔓  Porten till utgången öppnades!');
+  }
+
+  // Lava legs kill on touch
+  if (rectOverlap(player, {x: boss.x + 20, y: boss.y + boss.h - 60, w: boss.w - 40, h: 60})) {
+    killPlayer();
+  }
+}
+
+function rectOverlap(a, b) {
+  return a.x < b.x + b.w && a.x + a.w > b.x &&
+         a.y < b.y + b.h && a.y + a.h > b.y;
+}
+
+function checkItems() {
+  if (!axe.taken && rectOverlap(player, axe)) {
+    axe.taken = true; player.hasAxe = true;
+    sfx.pickup();
+    showToast('🪓  YXAN! Tryck X för att kasta (oändligt).');
+  }
+  if (!knife.taken && rectOverlap(player, knife)) {
+    knife.taken = true; player.hasKnife = true;
+    for (let y=0; y<LH; y++) for (let x=0; x<LW; x++)
+      if (grid[y][x] === LOCKED) grid[y][x] = EMPTY;
+    sfx.pickup();
+    showToast('🗡  KNIVEN öppnar låsta dörrar!');
+  }
+}
+function openHiddenDoors() {
+  for (let y=0; y<LH; y++) for (let x=0; x<LW; x++)
+    if (grid[y][x] === HIDDEN) grid[y][x] = EMPTY;
+}
+
+function checkMonsterCollisions() {
+  for (const m of monsters) {
+    if (!m.alive) continue;
+    if (!rectOverlap(player, m)) continue;
+    if (m.type === 1) {
+      const pCx = player.x + player.w/2, mCx = m.x + m.w/2;
+      const fromBehind = (m.facing < 0 && pCx > mCx) || (m.facing > 0 && pCx < mCx);
+      if (player.hasAxe && fromBehind) {
+        m.alive = false;
+        player.vy = -JUMP_SPEED * 0.5;
+        openHiddenDoors();
+        sfx.hit();
+        showToast('💀  Öronmonstret! En hemlig dörr öppnas...');
+      } else { killPlayer(); return; }
+    } else if (m.type === 2) {
+      if (player.sliding) { /* safe — glider under taggarna */ continue; }
+      const pCx = player.x + player.w/2, mCx = m.x + m.w/2;
+      const fromBehind = (m.facing > 0 && pCx < mCx) || (m.facing < 0 && pCx > mCx);
+      if (player.hasAxe && fromBehind) {
+        m.alive = false;
+        sfx.hit();
+        showToast('💀  Tagg-rullaren besegrad!');
+      } else { killPlayer(); return; }
+    } else if (m.type === 3) {
+      if (player.sliding) { /* safe */ }
+      else { killPlayer(); return; }
+    }
+  }
+}
+
+function checkExit() {
+  if (won) return;
+  if (rectOverlap(player, exit)) {
+    won = true;
+    sfx.win();
+    showToast('🚪  DU SMET FÖRBI JÄTTEN!');
+  }
+}
+function killPlayer() {
+  if (!player.alive) return;
+  player.alive = false; player.vy = -6; player.vx = 0;
+  sfx.death();
+}
+
+// ========== CAMERA + EXPLORE ==========
+let cameraX = 0, cameraY = 0;
+function updateCamera() {
+  if (editor.on) {
+    cameraX = editor.camX;
+    cameraY = editor.camY;
+    return;
+  }
+  const target = player.x + player.w/2 - SCREEN_W/2;
+  cameraX += (target - cameraX) * 0.15;
+  cameraX = Math.max(0, Math.min(WORLD_W - SCREEN_W, cameraX));
+  cameraY = 0;
+}
+let explored = [];
+function resetExplored() { explored = Array.from({length: LH}, () => new Array(LW).fill(false)); }
+function updateExplored() {
+  const cx = Math.floor((player.x + player.w/2) / TILE);
+  const cy = Math.floor((player.y + player.h/2) / TILE);
+  for (let dy=-3; dy<=3; dy++)
+    for (let dx=-6; dx<=6; dx++) {
+      const nx = cx+dx, ny = cy+dy;
+      if (nx>=0 && ny>=0 && nx<LW && ny<LH) explored[ny][nx] = true;
+    }
+}
+
+// ========== RENDER ==========
+function render() {
+  const grad = ctx.createLinearGradient(0, 0, 0, SCREEN_H);
+  grad.addColorStop(0, '#16162a'); grad.addColorStop(1, '#1e1e36');
+  ctx.fillStyle = grad; ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+
+  ctx.fillStyle = '#33335a';
+  for (let i=0; i<60; i++) {
+    const sx = ((i * 97) - cameraX * 0.25) % SCREEN_W;
+    const sy = (i * 37) % (SCREEN_H - 80);
+    ctx.fillRect((sx + SCREEN_W) % SCREEN_W, sy, 2, 2);
+  }
+
+  const tx1 = Math.max(0, Math.floor(cameraX / TILE));
+  const tx2 = Math.min(LW - 1, Math.ceil((cameraX + SCREEN_W) / TILE));
+  for (let y=0; y<LH; y++) {
+    for (let x=tx1; x<=tx2; x++) {
+      const t = grid[y][x];
+      if (t === EMPTY) continue;
+      const px = Math.round(x * TILE - cameraX);
+      const py = Math.round(y * TILE - cameraY);
+      if (t === WALL || t === HIDDEN) {
+        ctx.fillStyle = '#3e3e68'; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = '#4e4e80'; ctx.fillRect(px, py, TILE, 5);
+        ctx.fillStyle = '#2a2a4a'; ctx.fillRect(px, py + TILE - 4, TILE, 4);
+        ctx.fillStyle = '#2a2a4a'; ctx.fillRect(px + TILE/2 - 1, py, 1, TILE);
+      } else if (t === LOCKED) {
+        ctx.fillStyle = '#8a5a2a'; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = '#aa7a3a'; ctx.fillRect(px + 4, py + 4, TILE - 8, TILE - 8);
+        ctx.fillStyle = '#1a1a1a'; ctx.fillRect(px + TILE/2 - 3, py + TILE/2 - 3, 6, 6);
+        ctx.fillStyle = '#ddaa33'; ctx.fillRect(px + TILE/2 - 1, py + TILE/2 - 1, 2, 3);
+      } else if (t === BOSSGATE) {
+        // Rödglödande port — öppnas när bossen skadats
+        ctx.fillStyle = '#2a0808'; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = '#5a1010'; ctx.fillRect(px + 3, py + 3, TILE - 6, TILE - 6);
+        ctx.fillStyle = '#a02020';
+        for (let i = 0; i < 4; i++) {
+          ctx.fillRect(px + 4 + i*7, py + 6, 3, TILE - 12);
+        }
+        ctx.fillStyle = '#ffaa33';
+        const glow = 2 + (Math.sin(Date.now()/220) * 1.5);
+        ctx.fillRect(px + TILE/2 - glow, py + TILE/2 - 2, glow * 2, 4);
+      } else if (t === LAVA) {
+        // Bakgrundsdjup
+        ctx.fillStyle = '#2a0a0a';
+        ctx.fillRect(px, py, TILE, TILE);
+        // Bubblande lava-yta
+        const bub = Math.sin((Date.now()/200) + x * 0.7) * 2;
+        const grd = ctx.createLinearGradient(0, py, 0, py + TILE);
+        grd.addColorStop(0, '#ffcc33');
+        grd.addColorStop(0.4, '#ff6620');
+        grd.addColorStop(1, '#8a1a08');
+        ctx.fillStyle = grd;
+        ctx.fillRect(px, py + 4 + bub, TILE, TILE - 4 - bub);
+        ctx.fillStyle = '#ffe080';
+        ctx.fillRect(px, py + 4 + bub, TILE, 2);
+        // glimt
+        ctx.fillStyle = 'rgba(255,240,180,.5)';
+        ctx.fillRect(px + 4 + (Math.sin(Date.now()/300 + x)*6|0), py + 6 + bub, 4, 2);
+      } else if (t === SPIKES) {
+        ctx.fillStyle = '#1a1a22';
+        ctx.fillRect(px, py + TILE - 4, TILE, 4);
+        ctx.fillStyle = '#c8c8d8';
+        for (let i = 0; i < 4; i++) {
+          const sx = px + i * 8;
+          ctx.beginPath();
+          ctx.moveTo(sx, py + TILE - 4);
+          ctx.lineTo(sx + 4, py + 4);
+          ctx.lineTo(sx + 8, py + TILE - 4);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ffffff';
+        for (let i = 0; i < 4; i++) {
+          ctx.fillRect(px + i * 8 + 3, py + 8, 1, 10);
+        }
+      } else if (t === CRACKED) {
+        ctx.fillStyle = '#4e4e80'; ctx.fillRect(px, py, TILE, TILE);
+        ctx.fillStyle = '#6a6aa0'; ctx.fillRect(px, py, TILE, 5);
+        ctx.fillStyle = '#2a2a4a'; ctx.fillRect(px, py + TILE - 4, TILE, 4);
+        // cracks
+        ctx.strokeStyle = '#1a1a2e'; ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(px + 6, py + 4); ctx.lineTo(px + 14, py + 14);
+        ctx.lineTo(px + 10, py + 22); ctx.lineTo(px + 22, py + 28);
+        ctx.moveTo(px + 24, py + 6); ctx.lineTo(px + 18, py + 16);
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Dekorativ plattform under M1 (bara visuellt)
+  const m1 = monsters[0];
+  if (m1 && m1.alive) {
+    const px = Math.round(m1.x - cameraX - 6);
+    const py = Math.round(m1.y + m1.h - cameraY);
+    ctx.fillStyle = '#554477';
+    ctx.fillRect(px, py, m1.w + 12, 6);
+    ctx.fillStyle = '#665588';
+    ctx.fillRect(px, py, m1.w + 12, 2);
+  }
+
+  if (!axe.taken) drawAxe(axe.x - cameraX, axe.y - cameraY);
+  if (!knife.taken && allHiddenRevealed()) drawKnife(knife.x - cameraX, knife.y - cameraY);
+  drawExit(exit.x - cameraX, exit.y - cameraY);
+
+  for (const m of monsters) if (m.alive) drawMonster(m);
+  if (boss.alive) drawBoss();
+  for (const p of projectiles) drawProjectile(p);
+  for (const h of fallingHazards) drawFallingHazard(h);
+
+  drawPlayer();
+  drawHud();
+  drawBossHud();
+  if (editor.on) drawEditorOverlay();
+  if (showMap) drawMap();
+
+  if (!player.alive) drawOverlay('#ff6677', 'DU DOG', 'Tryck R för att börja om');
+  if (won) {
+    const title = boss.defeated ? '🏆  STORA JÄTTEN FALLIT!  🏆' : '🚪  DU SMET FÖRBI JÄTTEN!  🚪';
+    const hasNext = campaignIndex < CAMPAIGN.length - 1;
+    const sub = hasNext
+      ? 'Tryck N för nästa nivå · R för att spela igen'
+      : 'Tryck R för att spela igen';
+    drawOverlay('#ffe066', title, sub);
+    // Visa kampanjinfo
+    if (hasNext) {
+      ctx.fillStyle = '#aaddff'; ctx.font = '14px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Nivå ' + (campaignIndex+2) + ': ' + CAMPAIGN[campaignIndex+1].name + ' upplåst!',
+        SCREEN_W/2, SCREEN_H/2 + 54);
+    }
+  }
+}
+
+function allHiddenRevealed() {
+  for (let y=0; y<LH; y++) for (let x=0; x<LW; x++)
+    if (grid[y][x] === HIDDEN) return false;
+  return true;
+}
+
+function drawOverlay(color, title, sub) {
+  ctx.fillStyle = 'rgba(0,0,0,.72)';
+  ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  ctx.fillStyle = color;
+  ctx.font = 'bold 36px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText(title, SCREEN_W/2, SCREEN_H/2 - 10);
+  ctx.font = '18px sans-serif'; ctx.fillStyle = '#ddd';
+  ctx.fillText(sub, SCREEN_W/2, SCREEN_H/2 + 26);
+}
+
+function drawPlayer() {
+  const px = Math.round(player.x - cameraX);
+  const py = Math.round(player.y - cameraY);
+  const w = player.w, h = player.h;
+  ctx.fillStyle = '#4a66cc';
+  ctx.fillRect(px, py + h * 0.25, w, h * 0.75);
+  ctx.fillStyle = '#5a7ae0';
+  ctx.fillRect(px + 2, py + h * 0.25, w - 4, 4);
+  ctx.fillStyle = '#f2c79b';
+  const headH = Math.min(12, h * 0.28);
+  ctx.fillRect(px + 3, py, w - 6, headH);
+  if (player.blinkTimer % 180 > 6) {
+    ctx.fillStyle = '#000';
+    const eyeX = px + (player.facing > 0 ? w - 8 : 4);
+    ctx.fillRect(eyeX, py + headH * 0.4, 2, 2);
+  }
+  if (!player.sliding) {
+    ctx.fillStyle = '#2a3870';
+    ctx.fillRect(px + 3, py + h - 6, 5, 6);
+    ctx.fillRect(px + w - 8, py + h - 6, 5, 6);
+  }
+  if (player.hasAxe && !player.sliding && player.throwCd < THROW_COOLDOWN - 4) {
+    const ax = px + (player.facing > 0 ? w - 2 : -4);
+    ctx.fillStyle = '#7a5020';
+    ctx.fillRect(ax + 1, py + headH + 2, 3, 14);
+    ctx.fillStyle = '#d0d0d8';
+    ctx.beginPath();
+    if (player.facing > 0) {
+      ctx.moveTo(ax + 4, py + headH);
+      ctx.lineTo(ax + 10, py + headH + 2);
+      ctx.lineTo(ax + 4, py + headH + 8);
+    } else {
+      ctx.moveTo(ax + 1, py + headH);
+      ctx.lineTo(ax - 5, py + headH + 2);
+      ctx.lineTo(ax + 1, py + headH + 8);
+    }
+    ctx.closePath(); ctx.fill();
+  }
+  if (player.hasKnife) {
+    ctx.fillStyle = '#ddd';
+    ctx.fillRect(px + w/2 - 1, py + h * 0.5, 2, 5);
+  }
+}
+
+function drawMonster(m) {
+  const px = Math.round(m.x - cameraX);
+  const py = Math.round(m.y - cameraY);
+  if (m.type === 1) {
+    const armOffset = Math.sin(m.animT * 0.1) * 2;
+    ctx.fillStyle = '#882233';
+    if (m.facing < 0) ctx.fillRect(px - 6, py + 10 + armOffset, 6, 16);
+    else ctx.fillRect(px + m.w, py + 10 + armOffset, 6, 16);
+    if (m.facing < 0) ctx.fillRect(px + m.w - 2, py + 12, 4, 14);
+    else ctx.fillRect(px - 2, py + 12, 4, 14);
+    ctx.fillStyle = '#c23344';
+    ctx.fillRect(px + 3, py + 6, m.w - 6, m.h - 6);
+    ctx.fillStyle = '#e05566';
+    ctx.fillRect(px + 3, py + 6, m.w - 6, 4);
+    ctx.fillStyle = '#882233';
+    ctx.beginPath();
+    ctx.moveTo(px + 5, py + 8); ctx.lineTo(px + 8, py - 4); ctx.lineTo(px + 12, py + 8);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(px + m.w - 12, py + 8); ctx.lineTo(px + m.w - 8, py - 4); ctx.lineTo(px + m.w - 5, py + 8);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    if (m.facing < 0) {
+      ctx.fillRect(px + 6, py + 12, 4, 4);
+      ctx.fillRect(px + 13, py + 12, 4, 4);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(px + 7, py + 13, 2, 2);
+      ctx.fillRect(px + 14, py + 13, 2, 2);
+    } else {
+      ctx.fillRect(px + m.w - 17, py + 12, 4, 4);
+      ctx.fillRect(px + m.w - 10, py + 12, 4, 4);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(px + m.w - 16, py + 13, 2, 2);
+      ctx.fillRect(px + m.w - 9, py + 13, 2, 2);
+    }
+  } else if (m.type === 2) {
+    ctx.fillStyle = '#5a3a7a';
+    ctx.fillRect(px + 2, py + 6, m.w - 4, m.h - 10);
+    ctx.fillStyle = '#7a5aa0';
+    ctx.fillRect(px + 2, py + 6, m.w - 4, 3);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath(); ctx.arc(px + 7, py + m.h - 3, 5, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px + m.w - 7, py + m.h - 3, 5, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#c8c8d4';
+    for (let i=0; i<6; i++) {
+      const sx = px + 4 + i * 6;
+      ctx.beginPath(); ctx.moveTo(sx, py + 6);
+      ctx.lineTo(sx + 3, py - 4); ctx.lineTo(sx + 6, py + 6); ctx.fill();
+    }
+    const fx = m.facing > 0 ? px + m.w - 2 : px + 2;
+    ctx.fillStyle = '#c8c8d4';
+    for (let i=0; i<3; i++) {
+      const sy = py + 10 + i * 6;
+      ctx.beginPath(); ctx.moveTo(fx, sy);
+      ctx.lineTo(fx + (m.facing > 0 ? 6 : -6), sy + 3);
+      ctx.lineTo(fx, sy + 6); ctx.fill();
+    }
+    ctx.fillStyle = '#ffaa00';
+    const eyeX2 = m.facing > 0 ? px + m.w - 10 : px + 6;
+    ctx.fillRect(eyeX2, py + 12, 4, 4);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(eyeX2 + 1, py + 13, 2, 2);
+  } else if (m.type === 3) {
+    ctx.fillStyle = '#c86830';
+    ctx.fillRect(px, py + m.h - 10, m.w, 5);
+    ctx.fillStyle = '#e88840';
+    ctx.fillRect(px, py + m.h - 10, m.w, 2);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath(); ctx.arc(px + 6, py + m.h - 2, 4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px + m.w/2, py + m.h - 2, 4, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(px + m.w - 6, py + m.h - 2, 4, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#33aa55';
+    ctx.fillRect(px + 8, py, m.w - 16, m.h - 12);
+    ctx.fillStyle = '#55cc77';
+    ctx.fillRect(px + 8, py, m.w - 16, 3);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(px + 12, py + 4, 4, 4);
+    ctx.fillRect(px + m.w - 16, py + 4, 4, 4);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(px + 13, py + 5, 2, 2);
+    ctx.fillRect(px + m.w - 15, py + 5, 2, 2);
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(px + 14, py + 12, m.w - 28, 2);
+  }
+}
+
+function drawBoss() {
+  const px = Math.round(boss.x - cameraX);
+  const py = Math.round(boss.y - cameraY);
+  const w = boss.w, h = boss.h;
+  const face = boss.facing;
+  const flashing = boss.flashTimer > 0 && (boss.flashTimer % 4 < 2);
+
+  // Red lava legs (two legs)
+  ctx.fillStyle = flashing ? '#ff8844' : '#d02818';
+  const legW = 18;
+  const legTop = py + h - 60;
+  ctx.fillRect(px + w*0.3 - legW/2, legTop, legW, 60);
+  ctx.fillRect(px + w*0.7 - legW/2, legTop, legW, 60);
+  // lava glow
+  ctx.fillStyle = '#ff6620';
+  ctx.fillRect(px + w*0.3 - legW/2, legTop, legW, 4);
+  ctx.fillRect(px + w*0.7 - legW/2, legTop, legW, 4);
+
+  // Green poisonous mane (spikes around waist)
+  ctx.fillStyle = '#2a7a2a';
+  const maneY = py + h - 72;
+  for (let i = 0; i < 14; i++) {
+    const sx = px - 6 + i * (w + 12) / 13;
+    ctx.beginPath();
+    ctx.moveTo(sx, maneY + 6);
+    ctx.lineTo(sx + 4, maneY - 10);
+    ctx.lineTo(sx + 8, maneY + 6);
+    ctx.fill();
+  }
+  ctx.fillStyle = '#1a5a1a';
+  ctx.fillRect(px - 4, maneY + 2, w + 8, 10);
+
+  // Body (yellow/blue spiky head - large)
+  const headH = h - 84;
+  const headY = py + 10;
+  ctx.fillStyle = flashing ? '#ffffff' : '#e8c030';
+  ctx.fillRect(px + 6, headY, w - 12, headH);
+  // Blue fur streaks
+  ctx.fillStyle = flashing ? '#ffffff' : '#3a58a8';
+  for (let i = 0; i < 6; i++) {
+    ctx.fillRect(px + 10 + i * 14, headY + 6 + (i%2)*8, 6, headH - 20);
+  }
+  // Yellow outer spikes
+  ctx.fillStyle = flashing ? '#ffffff' : '#f0d040';
+  for (let i = 0; i < 10; i++) {
+    const sx = px + 2 + i * (w - 4) / 9;
+    ctx.beginPath();
+    ctx.moveTo(sx, headY + 4);
+    ctx.lineTo(sx + 5, headY - 10);
+    ctx.lineTo(sx + 10, headY + 4);
+    ctx.fill();
+  }
+
+  // Black antennae (horns on top)
+  ctx.strokeStyle = '#0a0a0a'; ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  function antenna(bx, by, tiltX) {
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.lineTo(bx + tiltX*0.4, by - 20);
+    ctx.lineTo(bx + tiltX*0.8, by - 14);
+    ctx.lineTo(bx + tiltX*1.1, by - 30);
+    ctx.lineTo(bx + tiltX*1.4, by - 22);
+    ctx.lineTo(bx + tiltX*1.6, by - 40);
+    ctx.stroke();
+    // zigzag spikes
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.lineWidth = 4;
+  }
+  antenna(px + w*0.35, headY + 4, -20);
+  antenna(px + w*0.65, headY + 4, 18);
+
+  // Mouth with teeth
+  const mouthY = headY + headH * 0.55;
+  const mouthW = w * 0.55;
+  const mouthX = px + (w - mouthW) / 2 + face * 4;
+  ctx.fillStyle = '#1a0000';
+  ctx.fillRect(mouthX, mouthY, mouthW, headH * 0.35);
+  // teeth
+  ctx.fillStyle = '#f8f4e0';
+  for (let i = 0; i < 7; i++) {
+    const tx = mouthX + 3 + i * (mouthW - 6) / 6;
+    ctx.beginPath();
+    ctx.moveTo(tx, mouthY);
+    ctx.lineTo(tx + 3, mouthY + 8);
+    ctx.lineTo(tx + 6, mouthY);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(tx, mouthY + headH * 0.35);
+    ctx.lineTo(tx + 3, mouthY + headH * 0.35 - 7);
+    ctx.lineTo(tx + 6, mouthY + headH * 0.35);
+    ctx.fill();
+  }
+  // red tongue
+  ctx.fillStyle = '#dd2020';
+  ctx.fillRect(mouthX + 6, mouthY + headH * 0.15, mouthW - 12, 4);
+
+  // Eyes
+  const eyeY = headY + headH * 0.2;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(px + w * 0.3, eyeY, 10, 8);
+  ctx.fillRect(px + w * 0.58, eyeY, 10, 8);
+  ctx.fillStyle = '#000';
+  const eo = face > 0 ? 4 : 0;
+  ctx.fillRect(px + w * 0.3 + eo, eyeY + 2, 4, 4);
+  ctx.fillRect(px + w * 0.58 + eo, eyeY + 2, 4, 4);
+
+  // Roar waves
+  if (boss.state === 'charge') {
+    ctx.fillStyle = 'rgba(255,80,40,' + (0.3 + (boss.stateT/40)*0.4) + ')';
+    const cx = px + (face > 0 ? w : 0);
+    ctx.beginPath();
+    ctx.arc(cx, mouthY + headH*0.18, 10 + boss.stateT*0.4, 0, Math.PI*2);
+    ctx.fill();
+  } else if (boss.state === 'roar') {
+    ctx.strokeStyle = '#ff3020'; ctx.lineWidth = 3;
+    const baseX = px + (face > 0 ? w + 6 : -6);
+    const baseY = mouthY + headH * 0.15;
+    for (let i = 0; i < 5; i++) {
+      const rx = baseX + face * (20 + i * 36);
+      const wave = Math.sin((boss.stateT + i*5) * 0.4) * 8;
+      ctx.beginPath();
+      ctx.moveTo(rx, baseY - 20 + wave);
+      ctx.lineTo(rx + face * 14, baseY - 10);
+      ctx.lineTo(rx, baseY + wave);
+      ctx.lineTo(rx + face * 14, baseY + 10);
+      ctx.lineTo(rx, baseY + 20 + wave);
+      ctx.stroke();
+    }
+  }
+}
+
+function drawBossHud() {
+  if (!boss.alive && !boss.defeated) return;
+  const playerNear = Math.abs((player.x + player.w/2) - (boss.x + boss.w/2)) < 600;
+  if (!playerNear && boss.hp === BOSS_MAX_HP) return;
+  // HP bar längst ner — stör inte sikten för fallande lava/spikar uppifrån
+  const barW = 400, barH = 12;
+  const bx = (SCREEN_W - barW) / 2, by = SCREEN_H - 22;
+  ctx.fillStyle = 'rgba(10,10,24,.78)';
+  ctx.fillRect(bx - 6, by - 16, barW + 12, barH + 22);
+  ctx.strokeStyle = '#445'; ctx.strokeRect(bx - 6, by - 16, barW + 12, barH + 22);
+  ctx.fillStyle = '#ddd'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('STORA JÄTTEN', SCREEN_W/2, by - 4);
+  ctx.fillStyle = '#3a0a0a'; ctx.fillRect(bx, by, barW, barH);
+  const pct = Math.max(0, boss.hp / BOSS_MAX_HP);
+  const grad = ctx.createLinearGradient(bx, 0, bx + barW, 0);
+  grad.addColorStop(0, '#ff3020'); grad.addColorStop(1, '#ffaa20');
+  ctx.fillStyle = grad;
+  ctx.fillRect(bx, by, barW * pct, barH);
+  ctx.strokeStyle = '#000'; ctx.strokeRect(bx, by, barW, barH);
+  ctx.fillStyle = '#fff'; ctx.font = '10px sans-serif';
+  ctx.fillText(`${boss.hp} / ${BOSS_MAX_HP}`, SCREEN_W/2, by + 9);
+}
+
+function drawProjectile(p) {
+  const cx = Math.round(p.x - cameraX) + 8;
+  const cy = Math.round(p.y - cameraY) + 7;
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(p.spin);
+  ctx.fillStyle = '#7a5020'; ctx.fillRect(-2, -7, 3, 14);
+  ctx.fillStyle = '#d0d0d8';
+  ctx.beginPath();
+  ctx.moveTo(-6, -6); ctx.lineTo(6, -4); ctx.lineTo(6, 4); ctx.lineTo(-6, 6);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+
+function drawFallingHazard(h) {
+  const px = Math.round(h.x - cameraX);
+  const py = Math.round(h.y - cameraY);
+  if (h.warning > 0) {
+    // Varningsmärke under taket
+    const blink = (h.warning % 8 < 4);
+    ctx.fillStyle = blink ? (h.kind === 'lava' ? '#ff5520' : '#ddddee') : 'rgba(0,0,0,0)';
+    ctx.beginPath();
+    ctx.moveTo(px - 2, py - 4);
+    ctx.lineTo(px + h.w + 2, py - 4);
+    ctx.lineTo(px + h.w/2, py + 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffee66';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    return;
+  }
+  if (h.kind === 'lava') {
+    // Glöd
+    ctx.fillStyle = 'rgba(255,120,20,.3)';
+    ctx.beginPath(); ctx.arc(px + h.w/2, py + h.h/2, 12, 0, Math.PI*2); ctx.fill();
+    // Droppe
+    const grd = ctx.createLinearGradient(0, py, 0, py + h.h);
+    grd.addColorStop(0, '#ffdd55');
+    grd.addColorStop(0.6, '#ff5020');
+    grd.addColorStop(1, '#8a1a08');
+    ctx.fillStyle = grd;
+    ctx.beginPath();
+    ctx.moveTo(px + h.w/2, py);
+    ctx.lineTo(px + h.w, py + h.h - 4);
+    ctx.quadraticCurveTo(px + h.w/2, py + h.h + 2, px, py + h.h - 4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // Spik / stalaktit
+    ctx.fillStyle = '#3a3a4a';
+    ctx.beginPath();
+    ctx.moveTo(px, py);
+    ctx.lineTo(px + h.w, py);
+    ctx.lineTo(px + h.w/2, py + h.h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#c8c8d8';
+    ctx.beginPath();
+    ctx.moveTo(px + 2, py + 1);
+    ctx.lineTo(px + h.w/2, py + h.h - 2);
+    ctx.lineTo(px + h.w/2 + 1, py + 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+}
+
+function drawAxe(x, y) {
+  const bob = Math.sin(Date.now() / 260) * 2;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y + bob));
+  ctx.fillStyle = 'rgba(255,220,120,.12)';
+  ctx.beginPath(); ctx.arc(10, 10, 14, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#8a5a2a'; ctx.fillRect(8, 2, 3, 18);
+  ctx.fillStyle = '#d8d8e0';
+  ctx.beginPath();
+  ctx.moveTo(4, 0); ctx.lineTo(16, 2); ctx.lineTo(16, 10); ctx.lineTo(4, 12);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#f0f0ff'; ctx.fillRect(4, 1, 2, 10);
+  ctx.restore();
+}
+function drawKnife(x, y) {
+  const bob = Math.sin(Date.now() / 260) * 2;
+  ctx.save();
+  ctx.translate(Math.round(x), Math.round(y + bob));
+  ctx.fillStyle = 'rgba(180,220,255,.12)';
+  ctx.beginPath(); ctx.arc(8, 8, 12, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#8a5a2a'; ctx.fillRect(6, 10, 4, 6);
+  ctx.fillStyle = '#e8e8f8';
+  ctx.beginPath();
+  ctx.moveTo(8, -2); ctx.lineTo(14, 10); ctx.lineTo(2, 10);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+}
+function drawExit(x, y) {
+  const ix = Math.round(x), iy = Math.round(y);
+  const glow = 0.35 + Math.sin(Date.now()/260) * 0.15;
+  ctx.fillStyle = `rgba(255,224,100,${glow*0.35})`;
+  ctx.fillRect(ix - 6, iy - 6, 36, 60);
+  ctx.fillStyle = '#4a3420';
+  ctx.fillRect(ix, iy, 24, 48);
+  ctx.fillStyle = '#6a4a28';
+  ctx.fillRect(ix + 2, iy + 2, 20, 44);
+  ctx.fillStyle = '#2a1808';
+  ctx.fillRect(ix + 3, iy + 5, 18, 40);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(ix + 18, iy + 26, 3, 3);
+  ctx.fillStyle = '#8a6a3a';
+  ctx.fillRect(ix - 2, iy - 3, 28, 4);
+  ctx.fillStyle = '#ffe066';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('UT', ix + 12, iy - 6);
+}
+
+function drawHud() {
+  ctx.fillStyle = 'rgba(10,10,24,.75)';
+  ctx.fillRect(8, 8, 96, 36);
+  ctx.strokeStyle = '#445'; ctx.strokeRect(8, 8, 96, 36);
+  ctx.fillStyle = player.hasAxe ? '#334' : '#223';
+  ctx.fillRect(14, 14, 24, 24);
+  if (player.hasAxe) drawAxe(17, 18);
+  ctx.fillStyle = player.hasKnife ? '#334' : '#223';
+  ctx.fillRect(44, 14, 24, 24);
+  if (player.hasKnife) drawKnife(48, 18);
+  const aliveCt = monsters.filter(m => m.alive).length;
+  ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText(`Monster: ${aliveCt}`, 76, 32);
+}
+
+function drawMap() {
+  ctx.fillStyle = 'rgba(5,5,14,.94)';
+  ctx.fillRect(0, 0, SCREEN_W, SCREEN_H);
+  ctx.fillStyle = '#ffe066';
+  ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+  ctx.fillText('🗺  KARTA', SCREEN_W/2, 34);
+  const mt = Math.max(4, Math.floor((SCREEN_W - 60) / LW));
+  const mapW = LW * mt, mapH = LH * mt;
+  const ox = (SCREEN_W - mapW) / 2, oy = 56;
+  ctx.fillStyle = '#0a0a14'; ctx.fillRect(ox - 4, oy - 4, mapW + 8, mapH + 8);
+  ctx.strokeStyle = '#445'; ctx.strokeRect(ox - 4, oy - 4, mapW + 8, mapH + 8);
+  for (let y=0; y<LH; y++) for (let x=0; x<LW; x++) {
+    if (!explored[y][x]) continue;
+    const t = grid[y][x];
+    const mx = ox + x * mt, my = oy + y * mt;
+    if (t === WALL || t === HIDDEN) ctx.fillStyle = '#44446e';
+    else if (t === LOCKED) ctx.fillStyle = '#aa6633';
+    else if (t === CRACKED) ctx.fillStyle = '#6a6aa0';
+    else if (t === LAVA) ctx.fillStyle = '#cc3310';
+    else if (t === SPIKES) ctx.fillStyle = '#999aab';
+    else ctx.fillStyle = '#1a1a2e';
+    ctx.fillRect(mx, my, mt - 1, mt - 1);
+  }
+  function mapPt(wx, wy, color) {
+    const tx = Math.floor(wx/TILE), ty = Math.floor(wy/TILE);
+    if (!explored[ty] || !explored[ty][tx]) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(ox + tx*mt, oy + ty*mt, mt - 2, mt - 2);
+  }
+  if (!axe.taken) mapPt(axe.x, axe.y, '#f0e080');
+  if (!knife.taken && allHiddenRevealed()) mapPt(knife.x, knife.y, '#d8e8ff');
+  for (const m of monsters) if (m.alive) mapPt(m.x + m.w/2, m.y + m.h/2, '#ff5566');
+  if (boss.alive) mapPt(boss.x + boss.w/2, boss.y + boss.h/2, '#ff3020');
+  mapPt(exit.x + exit.w/2, exit.y + exit.h/2, '#66dd66');
+  const ppx = ox + Math.floor(player.x/TILE)*mt;
+  const ppy = oy + Math.floor(player.y/TILE)*mt;
+  ctx.fillStyle = '#ffe066'; ctx.fillRect(ppx, ppy, mt, mt);
+  ctx.strokeStyle = '#000'; ctx.strokeRect(ppx, ppy, mt, mt);
+  ctx.fillStyle = '#888'; ctx.font = '12px sans-serif';
+  ctx.fillText('TAB stänger · gul = du · röd = monster · grön = mål', SCREEN_W/2, SCREEN_H - 14);
+}
+
+// ========== TOAST ==========
+const toastEl = document.getElementById('toast');
+let toastTimer = null;
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+}
+
+// ========== RESET ==========
+// Defaultvärden som återställs varje gång (mutable så editorn kan ändra dem)
+const defaults = {
+  bossX: 125 * TILE,
+  bossLeftBound: 103 * TILE,
+  bossRightBound: 153 * TILE,
+  axeX: 16 * TILE + 6, axeY: 4 * TILE - 20,
+  knifeX: 35 * TILE, knifeY: (LH-2) * TILE - 18,
+  exitX: 157 * TILE + 4, exitY: (LH-2) * TILE - 48,
+  spawnX: 2 * TILE, spawnY: (LH - 2) * TILE - STAND_H,
+};
+
+function rebuildLevelFromScratch() {
+  buildLevel();
+  levelBuilt = true;
+}
+
+function reset() {
+  if (!levelBuilt) rebuildLevelFromScratch();
+  else if (loadedCampaignData) {
+    // Återställ tiles från ursprungsdatan så cracked/bossgate kommer tillbaka
+    const data = loadedCampaignData;
+    for (let y = 0; y < LH; y++)
+      for (let x = 0; x < LW; x++)
+        grid[y][x] = (data.grid && data.grid[y] && data.grid[y][x] != null) ? data.grid[y][x] : EMPTY;
+  } else if (CAMPAIGN[campaignIndex] && CAMPAIGN[campaignIndex].data === null) {
+    // Nivå 1 byggs proceduralt
+    rebuildLevelFromScratch();
+  }
+  resetExplored();
+  playerSpawn.x = defaults.spawnX; playerSpawn.y = defaults.spawnY;
+  player.x = playerSpawn.x; player.y = playerSpawn.y;
+  player.vx = 0; player.vy = 0;
+  player.w = PLAYER_W; player.h = STAND_H;
+  player.facing = 1; player.sliding = false;
+  player.onGround = false; player.alive = true;
+  player.hasAxe = false; player.hasKnife = false;
+  player.throwCd = 0;
+  axe.x = defaults.axeX; axe.y = defaults.axeY; axe.taken = false;
+  knife.x = defaults.knifeX; knife.y = defaults.knifeY; knife.taken = false;
+  exit.x = defaults.exitX; exit.y = defaults.exitY;
+  projectiles.length = 0;
+  fallingHazards.length = 0;
+  hazardSpawnTimer = 120;
+  resetMonsters();
+  boss.x = defaults.bossX;
+  boss.y = (LH - 2) * TILE - boss.h;
+  boss.leftBound = defaults.bossLeftBound;
+  boss.rightBound = defaults.bossRightBound;
+  boss.vx = 0; boss.facing = -1;
+  boss.hp = BOSS_MAX_HP; boss.alive = true; boss.defeated = false;
+  boss.state = 'walk'; boss.stateT = 0; boss.flashTimer = 0;
+  boss._gateOpened = false;
+  won = false;
+  cameraX = 0;
+}
+
+// ========== SFX ==========
+const sfx = (() => {
+  let ac = null;
+  function ctx() {
+    if (!ac) ac = new (window.AudioContext || window.webkitAudioContext)();
+    return ac;
+  }
+  function blip(freq, dur, type = 'square', vol = 0.18, slide = 0) {
+    try {
+      const c = ctx();
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = type; o.frequency.value = freq;
+      if (slide) o.frequency.exponentialRampToValueAtTime(
+        Math.max(20, freq + slide), c.currentTime + dur);
+      g.gain.value = vol;
+      g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur);
+      o.connect(g); g.connect(c.destination);
+      o.start(); o.stop(c.currentTime + dur);
+    } catch {}
+  }
+  function noise(dur, vol = 0.18) {
+    try {
+      const c = ctx();
+      const buf = c.createBuffer(1, c.sampleRate * dur, c.sampleRate);
+      const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = (Math.random()*2-1) * (1 - i/d.length);
+      const s = c.createBufferSource(); s.buffer = buf;
+      const g = c.createGain(); g.gain.value = vol;
+      s.connect(g); g.connect(c.destination);
+      s.start();
+    } catch {}
+  }
+  return {
+    jump:   () => blip(420, 0.12, 'square', 0.15, 240),
+    throw_: () => blip(660, 0.08, 'sawtooth', 0.12, -200),
+    pickup: () => { blip(660, 0.08, 'square', 0.18); setTimeout(()=>blip(990, 0.12, 'square', 0.18), 70); },
+    hit:    () => { blip(180, 0.12, 'square', 0.22, -120); noise(0.08, 0.15); },
+    death:  () => { blip(330, 0.18, 'sawtooth', 0.22, -260); setTimeout(()=>blip(110, 0.3, 'sawtooth', 0.2, -60), 120); },
+    win:    () => { [523,659,784,1047].forEach((f,i)=>setTimeout(()=>blip(f,0.18,'square',0.2),i*120)); },
+    crack:  () => { blip(220, 0.1, 'square', 0.2, -100); noise(0.12, 0.18); },
+    gate:   () => { [330,440,554,660].forEach((f,i)=>setTimeout(()=>blip(f,0.15,'triangle',0.2),i*80)); },
+  };
+})();
+
+// ========== MUSIC ==========
+const bgm1 = document.getElementById('bgm1');
+const bgm2 = document.getElementById('bgm2');
+bgm1.volume = 0.35; bgm2.volume = 0.3;
+let musicOn = false, musicTrack = 0;
+const musicBtn = document.getElementById('musicBtn');
+function toggleMusic() {
+  musicOn = !musicOn;
+  if (musicOn) {
+    (musicTrack === 0 ? bgm1 : bgm2).play().catch(()=>{});
+    musicBtn.textContent = '🔇 Musik av';
+  } else {
+    bgm1.pause(); bgm2.pause();
+    musicBtn.textContent = '🔊 Musik';
+  }
+}
+musicBtn.addEventListener('click', toggleMusic);
+// Swap tracks on win so winning feels special
+function winMusic() {
+  if (!musicOn) return;
+  bgm1.pause(); bgm2.currentTime = 0; bgm2.play().catch(()=>{});
+  musicTrack = 1;
+}
+
+// ========== EDITOR ==========
+function toggleEditor() {
+  editor.on = !editor.on;
+  document.getElementById('editorPanel').classList.toggle('on', editor.on);
+  if (editor.on) {
+    editor.camX = cameraX;
+    editor.camY = cameraY;
+    keys.left = keys.right = keys.jump = keys.shift = false;
+    selectTool(editor.tool);
+    showToast('✏️ Editor PÅ — klicka för att placera');
+  } else {
+    keys.camL = keys.camR = keys.camU = keys.camD = false;
+    showToast('▶ Editor AV');
+  }
+}
+
+function selectTool(t) {
+  editor.tool = t;
+  document.querySelectorAll('#editorPanel .tool').forEach(b => {
+    b.classList.toggle('sel', b.dataset.tool === t);
+  });
+}
+
+function updateEditorCamera() {
+  if (keys.camL) editor.camX -= EDITOR_CAM_SPEED;
+  if (keys.camR) editor.camX += EDITOR_CAM_SPEED;
+  if (keys.camU) editor.camY -= EDITOR_CAM_SPEED;
+  if (keys.camD) editor.camY += EDITOR_CAM_SPEED;
+  editor.camX = Math.max(0, Math.min(WORLD_W - SCREEN_W, editor.camX));
+  editor.camY = Math.max(0, Math.min(Math.max(0, WORLD_H - SCREEN_H), editor.camY));
+}
+
+function removeEntityAt(tx, ty) {
+  // Ta bort monstermallar som överlappar cellen
+  monsterTemplates = monsterTemplates.filter(t => {
+    if (t.type === 1) return !(t.tx === tx && t.ty === ty);
+    // type 2/3 står alltid på golvet — ta bort om klick träffar deras mark-cell
+    return !(t.tx === tx && (ty === LH-2 || ty === LH-3));
+  });
+  monsters = monsters.filter(m => monsterTemplates.includes(m._tpl));
+}
+function removeHazardColAt(tx) {
+  const i = HAZARD_SPAWN_COLS.indexOf(tx);
+  if (i >= 0) HAZARD_SPAWN_COLS.splice(i, 1);
+}
+
+function applyToolAt(tx, ty, erase) {
+  if (tx < 0 || ty < 0 || tx >= LW || ty >= LH) return;
+  const tool = erase ? 'ERASE' : editor.tool;
+  switch (tool) {
+    case 'ERASE':
+      setTile(tx, ty, EMPTY);
+      removeEntityAt(tx, ty);
+      removeHazardColAt(tx);
+      break;
+    case 'WALL':     setTile(tx, ty, WALL); break;
+    case 'CRACKED':  setTile(tx, ty, CRACKED); break;
+    case 'LOCKED':   setTile(tx, ty, LOCKED); break;
+    case 'HIDDEN':   setTile(tx, ty, HIDDEN); break;
+    case 'BOSSGATE': setTile(tx, ty, BOSSGATE); break;
+    case 'LAVA':     setTile(tx, ty, LAVA); break;
+    case 'SPIKES':   setTile(tx, ty, SPIKES); break;
+    case 'SPAWN':
+      defaults.spawnX = tx * TILE;
+      defaults.spawnY = ty * TILE - STAND_H;
+      playerSpawn.x = defaults.spawnX;
+      playerSpawn.y = defaults.spawnY;
+      break;
+    case 'AXE':
+      defaults.axeX = tx * TILE + 6;
+      defaults.axeY = ty * TILE - 20;
+      axe.x = defaults.axeX; axe.y = defaults.axeY; axe.taken = false;
+      break;
+    case 'KNIFE':
+      defaults.knifeX = tx * TILE;
+      defaults.knifeY = ty * TILE - 18;
+      knife.x = defaults.knifeX; knife.y = defaults.knifeY; knife.taken = false;
+      break;
+    case 'EXIT':
+      defaults.exitX = tx * TILE + 4;
+      defaults.exitY = ty * TILE - 48;
+      exit.x = defaults.exitX; exit.y = defaults.exitY;
+      break;
+    case 'BOSS':
+      defaults.bossX = tx * TILE - Math.floor(boss.w / 2);
+      defaults.bossLeftBound = Math.max(TILE, (tx - 20) * TILE);
+      defaults.bossRightBound = Math.min(WORLD_W - TILE, (tx + 20) * TILE);
+      boss.x = defaults.bossX;
+      boss.leftBound = defaults.bossLeftBound;
+      boss.rightBound = defaults.bossRightBound;
+      break;
+    case 'M1':
+      if (!monsterTemplates.find(t => t.type === 1 && t.tx === tx && t.ty === ty))
+        monsterTemplates.push({ type: 1, tx, ty });
+      break;
+    case 'M2':
+      if (!monsterTemplates.find(t => t.type === 2 && t.tx === tx))
+        monsterTemplates.push({ type: 2, tx, ty: LH-2,
+          leftBoundTx: Math.max(0, tx - 6), rightBoundTx: Math.min(LW-1, tx + 6) });
+      break;
+    case 'M3':
+      if (!monsterTemplates.find(t => t.type === 3 && t.tx === tx))
+        monsterTemplates.push({ type: 3, tx, ty: LH-2,
+          leftBoundTx: Math.max(0, tx - 8), rightBoundTx: Math.min(LW-1, tx + 8) });
+      break;
+    case 'HAZARD':
+      if (!HAZARD_SPAWN_COLS.includes(tx)) HAZARD_SPAWN_COLS.push(tx);
+      break;
+  }
+}
+
+function drawEditorOverlay() {
+  const cx = cameraX | 0, cy = cameraY | 0;
+  // Grid
+  ctx.strokeStyle = 'rgba(120,140,200,.18)';
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= VIEW_W + 1; x++) {
+    const gx = Math.round(x * TILE - (cx % TILE)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, SCREEN_H); ctx.stroke();
+  }
+  for (let y = 0; y <= VIEW_H + 1; y++) {
+    const gy = Math.round(y * TILE - (cy % TILE)) + 0.5;
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(SCREEN_W, gy); ctx.stroke();
+  }
+  // Boss patrull-range
+  ctx.strokeStyle = 'rgba(255,80,40,.55)';
+  ctx.setLineDash([4, 4]);
+  ctx.strokeRect(defaults.bossLeftBound - cx, 2,
+    defaults.bossRightBound - defaults.bossLeftBound, SCREEN_H - 4);
+  ctx.setLineDash([]);
+  // Hazard-kolumner
+  ctx.strokeStyle = 'rgba(255,140,40,.7)';
+  ctx.setLineDash([3, 5]);
+  for (const tx of HAZARD_SPAWN_COLS) {
+    const gx = tx * TILE - cx + TILE/2;
+    if (gx < -5 || gx > SCREEN_W + 5) continue;
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, SCREEN_H); ctx.stroke();
+    ctx.fillStyle = '#ff8833';
+    ctx.fillRect(gx - 3, 0, 6, 6);
+  }
+  ctx.setLineDash([]);
+  // Entity-ramar
+  function mark(wx, wy, w, h, color, label) {
+    const px = wx - cx, py = wy - cy;
+    if (px + w < 0 || px > SCREEN_W || py + h < 0 || py > SCREEN_H) return;
+    ctx.strokeStyle = color; ctx.lineWidth = 2;
+    ctx.strokeRect(px - 1, py - 1, w + 2, h + 2);
+    ctx.fillStyle = color;
+    ctx.font = 'bold 9px sans-serif'; ctx.textAlign = 'left';
+    ctx.fillText(label, px, py - 3);
+  }
+  mark(playerSpawn.x, playerSpawn.y, PLAYER_W, STAND_H, '#88ff88', 'SPAWN');
+  if (!axe.taken) mark(axe.x, axe.y, 20, 18, '#ffcc33', 'YXA');
+  if (!knife.taken) mark(knife.x, knife.y, 18, 16, '#aaddff', 'KNIV');
+  mark(exit.x, exit.y, exit.w, exit.h, '#ffee66', 'UT');
+  mark(boss.x, (LH-2)*TILE - boss.h, boss.w, boss.h, '#ff4422', 'BOSS');
+  for (const t of monsterTemplates) {
+    const color = t.type === 1 ? '#ff5566' : t.type === 2 ? '#bb88dd' : '#ff9944';
+    const label = t.type === 1 ? 'M1' : t.type === 2 ? 'M2' : 'M3';
+    mark(t.tx * TILE, t.ty * TILE - (t.type===1?0:TILE),
+      t.type===2?40:t.type===3?46:32, t.type===2?30:t.type===3?26:32, color, label);
+    if (t.type !== 1) {
+      // visa patrull-linjer
+      ctx.strokeStyle = color;
+      ctx.setLineDash([2, 3]);
+      const ly = (LH-2)*TILE - cy;
+      ctx.beginPath();
+      ctx.moveTo(t.leftBoundTx * TILE - cx, ly);
+      ctx.lineTo(t.rightBoundTx * TILE - cx, ly);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
+  // Cursor
+  if (editor.mouseInCanvas && editor.mouseTx >= 0 && editor.mouseTx < LW) {
+    const px = editor.mouseTx * TILE - cx;
+    const py = editor.mouseTy * TILE - cy;
+    ctx.fillStyle = 'rgba(255,230,100,.22)';
+    ctx.fillRect(px, py, TILE, TILE);
+    ctx.strokeStyle = '#ffe066'; ctx.lineWidth = 2;
+    ctx.strokeRect(px + 1, py + 1, TILE - 2, TILE - 2);
+  }
+  // HUD i övre högra hörnet — krockar inte med inventariet
+  const hx = SCREEN_W - 228, hy = 8;
+  ctx.fillStyle = 'rgba(10,10,24,.9)';
+  ctx.fillRect(hx, hy, 220, 46);
+  ctx.strokeStyle = '#445'; ctx.strokeRect(hx, hy, 220, 46);
+  ctx.fillStyle = '#ffe066';
+  ctx.font = 'bold 12px sans-serif'; ctx.textAlign = 'left';
+  ctx.fillText('✏ EDITOR', hx + 8, hy + 16);
+  ctx.fillStyle = '#fff'; ctx.font = '11px sans-serif';
+  ctx.fillText('Verktyg: ' + editor.tool, hx + 8, hy + 30);
+  ctx.fillStyle = '#aaa'; ctx.font = '10px sans-serif';
+  ctx.fillText('tile ' + editor.mouseTx + ',' + editor.mouseTy
+    + '  cam ' + (editor.camX|0) + ',' + (editor.camY|0), hx + 8, hy + 42);
+}
+
+// ========== MOUSE ==========
+canvas.addEventListener('mousemove', e => {
+  const r = canvas.getBoundingClientRect();
+  const sx = canvas.width / r.width;
+  const sy = canvas.height / r.height;
+  const px = (e.clientX - r.left) * sx;
+  const py = (e.clientY - r.top) * sy;
+  editor.mouseTx = Math.floor((px + cameraX) / TILE);
+  editor.mouseTy = Math.floor((py + cameraY) / TILE);
+  editor.mouseInCanvas = true;
+  if (editor.on) {
+    if (editor.leftDown) applyToolAt(editor.mouseTx, editor.mouseTy, false);
+    if (editor.rightDown) applyToolAt(editor.mouseTx, editor.mouseTy, true);
+  }
+});
+canvas.addEventListener('mouseleave', () => { editor.mouseInCanvas = false; });
+canvas.addEventListener('contextmenu', e => { if (editor.on) e.preventDefault(); });
+canvas.addEventListener('mousedown', e => {
+  if (!editor.on) return;
+  e.preventDefault();
+  if (e.button === 0) { editor.leftDown = true; applyToolAt(editor.mouseTx, editor.mouseTy, false); }
+  if (e.button === 2) { editor.rightDown = true; applyToolAt(editor.mouseTx, editor.mouseTy, true); }
+});
+addEventListener('mouseup', e => {
+  if (e.button === 0) editor.leftDown = false;
+  if (e.button === 2) editor.rightDown = false;
+});
+
+// ========== LEVEL MANAGEMENT ==========
+const STORAGE_KEY = 'aronsLabyrint_levels';
+const CURRENT_KEY = 'aronsLabyrint_current';
+let currentLevelName = 'Labyrinten';
+
+function serializeLevel() {
+  return {
+    grid: grid.map(r => [...r]),
+    defaults: { ...defaults },
+    monsterTemplates: monsterTemplates.map(t => ({ ...t })),
+    hazardCols: [...HAZARD_SPAWN_COLS],
+    lavaRainCols: [...LAVA_RAIN_COLS],
+    lw: LW, lh: LH,
+  };
+}
+
+function deserializeLevel(data) {
+  if (data.grid) {
+    for (let y = 0; y < LH; y++) {
+      let row = data.grid[y];
+      if (typeof row === 'string' && row.indexOf(',') === -1) row = [...row].map(Number);
+      else if (typeof row === 'string') row = row.split(',').map(Number);
+      for (let x = 0; x < LW; x++)
+        grid[y][x] = (row && row[x] != null) ? row[x] : EMPTY;
+    }
+  }
+  if (data.defaults) Object.assign(defaults, data.defaults);
+  if (data.monsterTemplates) monsterTemplates = data.monsterTemplates.map(t => ({ ...t }));
+  if (data.hazardCols) HAZARD_SPAWN_COLS = [...data.hazardCols];
+  if (data.lavaRainCols) LAVA_RAIN_COLS = [...data.lavaRainCols];
+  levelBuilt = true;
+  reset();
+}
+
+function getSavedLevels() {
+  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {}; }
+  catch { return {}; }
+}
+function setSavedLevels(obj) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+}
+
+function saveLevel(name) {
+  const all = getSavedLevels();
+  all[name] = serializeLevel();
+  setSavedLevels(all);
+  localStorage.setItem(CURRENT_KEY, name);
+  currentLevelName = name;
+  refreshLevelSelect();
+  showToast('💾 Nivå "' + name + '" sparad');
+}
+
+function loadLevel(name) {
+  const all = getSavedLevels();
+  if (!all[name]) { showToast('Nivån hittades inte'); return; }
+  // Ensure grid exists before deserialize
+  grid = Array.from({ length: LH }, () => new Array(LW).fill(EMPTY));
+  deserializeLevel(all[name]);
+  currentLevelName = name;
+  localStorage.setItem(CURRENT_KEY, name);
+  refreshLevelSelect();
+  showToast('📂 Nivå "' + name + '" laddad');
+}
+
+function deleteLevel(name) {
+  const all = getSavedLevels();
+  delete all[name];
+  setSavedLevels(all);
+  refreshLevelSelect();
+}
+
+function createEmptyLevel(name) {
+  grid = Array.from({ length: LH }, () => new Array(LW).fill(EMPTY));
+  // Gränser + golv
+  for (let x = 0; x < LW; x++) { grid[0][x] = WALL; grid[LH-1][x] = WALL; grid[LH-2][x] = WALL; }
+  for (let y = 0; y < LH; y++) { grid[y][0] = WALL; grid[y][LW-1] = WALL; }
+  Object.assign(defaults, {
+    spawnX: 2 * TILE, spawnY: (LH-2) * TILE - STAND_H,
+    axeX: 6 * TILE + 6, axeY: (LH-2) * TILE - 20,
+    knifeX: 10 * TILE, knifeY: (LH-2) * TILE - 18,
+    exitX: (LW-3) * TILE + 4, exitY: (LH-2) * TILE - 48,
+    bossX: Math.floor(LW/2) * TILE,
+    bossLeftBound: Math.floor(LW/2 - 15) * TILE,
+    bossRightBound: Math.floor(LW/2 + 15) * TILE,
+  });
+  monsterTemplates = [];
+  HAZARD_SPAWN_COLS = [];
+  LAVA_RAIN_COLS = [];
+  levelBuilt = true;
+  currentLevelName = name;
+  reset();
+  saveLevel(name);
+  showToast('🆕 Ny nivå "' + name + '" skapad');
+}
+
+function refreshLevelSelect() {
+  const sel = document.getElementById('levelSelect');
+  const all = getSavedLevels();
+  const names = Object.keys(all);
+  sel.innerHTML = '';
+  // Alltid ha ett "Aktuell (osparad)" alternativ
+  const opt0 = document.createElement('option');
+  opt0.value = '__current__';
+  opt0.textContent = '~ ' + currentLevelName + ' (aktiv)';
+  sel.appendChild(opt0);
+  for (const n of names) {
+    const opt = document.createElement('option');
+    opt.value = n;
+    opt.textContent = n;
+    if (n === currentLevelName) opt.style.fontWeight = 'bold';
+    sel.appendChild(opt);
+  }
+  sel.value = '__current__';
+}
+
+function importLevelFromJSON(json) {
+  try {
+    const data = JSON.parse(json);
+    // Hantera det gamla exportformatet (grid som strängar)
+    if (data.grid && typeof data.grid[0] === 'string') {
+      data.grid = data.grid.map(row => row.split(',').map(Number));
+    }
+    const name = prompt('Namn på den importerade nivån:', 'Importerad nivå');
+    if (!name) return;
+    grid = Array.from({ length: LH }, () => new Array(LW).fill(EMPTY));
+    deserializeLevel(data);
+    currentLevelName = name;
+    saveLevel(name);
+    refreshLevelSelect();
+    showToast('📥 Nivå "' + name + '" importerad');
+  } catch (err) {
+    showToast('Fel: ogiltig JSON');
+  }
+}
+
+// ========== CAMPAIGN UI ==========
+function refreshCampaignButtons() {
+  const cont = document.getElementById('campaignBtns');
+  if (!cont) return;
+  cont.innerHTML = '';
+  CAMPAIGN.forEach((lvl, i) => {
+    const btn = document.createElement('button');
+    const locked = i > campaignUnlocked;
+    btn.className = 'camp-btn'
+      + (locked ? ' locked' : ' unlocked')
+      + (i === campaignIndex ? ' active' : '');
+    btn.textContent = (i+1) + '. ' + lvl.name
+      + (locked ? ' 🔒' : i === campaignIndex ? ' ▶' : ' ✓');
+    if (!locked) btn.addEventListener('click', () => {
+      loadCampaignLevel(i);
+      refreshCampaignButtons();
+      if (editor.on) toggleEditor();
+    });
+    cont.appendChild(btn);
+  });
+}
+
+// ========== EDITOR UI BINDINGS ==========
+document.querySelectorAll('#editorPanel .tool').forEach(btn => {
+  btn.addEventListener('click', () => selectTool(btn.dataset.tool));
+});
+document.getElementById('playTestBtn').addEventListener('click', () => {
+  if (editor.on) toggleEditor();
+  reset();
+});
+document.getElementById('softResetBtn').addEventListener('click', () => reset());
+document.getElementById('rebuildBtn').addEventListener('click', () => {
+  if (!confirm('Återställa till standardnivån "Labyrinten"?')) return;
+  monsterTemplates = [
+    { type: 1, tx: 28, ty: 6 },
+    { type: 2, tx: 50, ty: LH-2, leftBoundTx: 43, rightBoundTx: 61 },
+    { type: 3, tx: 70, ty: LH-2, leftBoundTx: 63, rightBoundTx: 81 },
+  ];
+  Object.assign(defaults, {
+    bossX: 125 * TILE, bossLeftBound: 103 * TILE, bossRightBound: 153 * TILE,
+    axeX: 16 * TILE + 6, axeY: 4 * TILE - 20,
+    knifeX: 35 * TILE, knifeY: (LH-2) * TILE - 18,
+    exitX: 157 * TILE + 4, exitY: (LH-2) * TILE - 48,
+    spawnX: 2 * TILE, spawnY: (LH - 2) * TILE - STAND_H,
+  });
+  HAZARD_SPAWN_COLS = [5, 9, 25, 30, 48, 56, 58, 68, 100, 101, 117, 133, 149];
+  LAVA_RAIN_COLS = [84, 85, 88, 89, 90, 93, 94, 97, 98, 99, 100];
+  buildLevel(); levelBuilt = true;
+  currentLevelName = 'Labyrinten';
+  reset(); refreshLevelSelect();
+});
+
+// Nivåhantering
+document.getElementById('levelSelect').addEventListener('change', function() {
+  if (this.value === '__current__') return;
+  loadLevel(this.value);
+});
+document.getElementById('saveLevelBtn').addEventListener('click', () => {
+  const name = prompt('Spara nivå som:', currentLevelName);
+  if (!name) return;
+  saveLevel(name);
+});
+document.getElementById('newLevelBtn').addEventListener('click', () => {
+  const name = prompt('Namn på den nya nivån:', 'Ny nivå');
+  if (!name) return;
+  createEmptyLevel(name);
+});
+document.getElementById('renameLevelBtn').addEventListener('click', () => {
+  const newName = prompt('Nytt namn:', currentLevelName);
+  if (!newName || newName === currentLevelName) return;
+  const all = getSavedLevels();
+  if (all[currentLevelName]) {
+    all[newName] = all[currentLevelName];
+    delete all[currentLevelName];
+    setSavedLevels(all);
+  }
+  currentLevelName = newName;
+  localStorage.setItem(CURRENT_KEY, newName);
+  refreshLevelSelect();
+  showToast('✏ Nivå omdöpt till "' + newName + '"');
+});
+document.getElementById('deleteLevelBtn').addEventListener('click', () => {
+  if (!confirm('Ta bort nivån "' + currentLevelName + '" permanent?')) return;
+  deleteLevel(currentLevelName);
+  showToast('🗑 "' + currentLevelName + '" borttagen');
+  currentLevelName = 'Utan namn';
+  refreshLevelSelect();
+});
+document.getElementById('exportBtn').addEventListener('click', () => {
+  const data = serializeLevel();
+  data.name = currentLevelName;
+  const json = JSON.stringify(data);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(json)
+      .then(() => showToast('📋 "' + currentLevelName + '" kopierad till urklipp'))
+      .catch(() => prompt('Nivådata (JSON)', json));
+  } else {
+    prompt('Nivådata (JSON)', json);
+  }
+});
+document.getElementById('importBtn').addEventListener('click', () => {
+  const json = prompt('Klistra in nivå-JSON:');
+  if (!json) return;
+  importLevelFromJSON(json);
+});
+
+// ========== LOOP ==========
+let lastWon = false;
+function loop() {
+  if (editor.on) {
+    updateEditorCamera();
+  } else if (player.alive && !won && !showMap) {
+    updatePlayer();
+    updateMonsters();
+    updateBoss();
+    updateFallingHazards();
+    updateProjectiles();
+    checkItems();
+    checkExit();
+    checkMonsterCollisions();
+    updateExplored();
+  } else if (!player.alive) {
+    player.vy += GRAVITY;
+    player.y += player.vy;
+  }
+  if (won && !lastWon) { lastWon = true; winMusic(); unlockNextLevel(); }
+  if (!won) lastWon = false;
+  updateCamera();
+  render();
+  requestAnimationFrame(loop);
+}
+
+// Ladda kampanjprogression + senast använda nivå
+(function initLevel() {
+  loadCampaignProgress();
+  const savedName = localStorage.getItem(CURRENT_KEY);
+  const all = getSavedLevels();
+  if (savedName && all[savedName]) {
+    currentLevelName = savedName;
+    grid = Array.from({ length: LH }, () => new Array(LW).fill(EMPTY));
+    deserializeLevel(all[savedName]);
+  } else {
+    loadCampaignLevel(0);
+  }
+  refreshLevelSelect();
+  refreshCampaignButtons();
+})();
+showToast('Klättra upp till yxan, kasta den med X!');
+loop();
+</script>
+</body>
+</html>
